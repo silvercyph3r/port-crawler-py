@@ -1,160 +1,96 @@
-##Port-Crawler-Py
+# Port Crawler
 
-![alt text](images/port-crawler.png)
+Port Crawler scans your network with [masscan](https://github.com/robertdavidgraham/masscan), remembers every scan, and tells you what changed: a port that opened, a service that stopped answering, a web server that was upgraded.
 
+![A report listing six open ports on four hosts, with one new, one gone and one changed](images/report.png)
 
+It is one Python file. There is nothing to `pip install` and no server to run. If you already use Elasticsearch or OpenSearch, it can send results there too.
 
-## Quick Installation on Ubuntu, CentOS/RHEL:
+**Only scan networks you own or have permission to scan.**
 
-### Run the install.sh script automatically:
+## Start
 
-The `install.sh` script has been provided to simplify installing dependencies. It installs Masscan, Elasticsearch and Kibana, does minimal configuration of ES + Kibana and starts them
-
-`curl https://raw.githubusercontent.com/heywoodlh/Port-Crawler-Py/master/install.sh | bash`
-
-*Note: Please make sure that before running this script that you read the install script to make sure it doesn't do anything nefarious or that it won't impact your current system negatively. You solely are responsible for security and well-being of your device. If you are not sure, refer to the manual installation section.*
-
-
-
-## Running port-crawler.py
-
-Help message:
-
+You need Python 3.9 or later, and masscan (`sudo apt install masscan`, `sudo dnf install masscan` or `brew install masscan`).
 
 ```
-❯ /opt/Port-Crawler-Py/port-crawler.py --help
-usage: port-crawler.py [-h] [-c CONFIG] [--ip IP [IP ...]] [-r RATE]
-                       [-p PORTS [PORTS ...]] [-i INDEX_PREFIX] [--test]
-
-Port crawling script
-
-optional arguments:
-  -h, --help            show this help message and exit
-  -c CONFIG, --config CONFIG
-                        masscan config file
-  --ip IP [IP ...]      IP(s) to scan
-  -r RATE, --rate RATE  masscan rate
-  -p PORTS [PORTS ...], --ports PORTS [PORTS ...]
-                        Port(s) to scan
-  -i INDEX_PREFIX, --index_prefix INDEX_PREFIX
-                        Prefix of index
-  --test                do not upload for testing
+git clone https://github.com/silvercyph3r/port-crawler-py
+cd port-crawler-py
+sudo ./port-crawler.py --ip 192.168.1.0/24 --ports 22 80 443 --html report.html
 ```
 
+masscan sends raw packets, so scanning needs `sudo`. `./install.sh` does the same setup for you and adds a `port-crawler` command.
 
-Edit the config file at `/opt/Port-Crawler-Py/masscan.conf` to reflect the configuration parameters you'd like `masscan` to use (IP addresses, ports, etc). Run `port-crawler.py` using the config file:
-
-```
-sudo /opt/Port-Crawler-Py/port-crawler.py --config /opt/Port-Crawler-Py/masscan.conf --index_prefix portscans
-```
-
-
-Example command not using a config file:
+You get something like this, and the same thing as a page in `report.html`:
 
 ```
-sudo /opt/Port-Crawler-Py/port-crawler.py --rate 1000 --ip 192.168.0.1 192.168.0.10 192.168.2.0/24 --ports 0-1024 3389 4786 3306 5432 1433 8080 11211 7001 --index_prefix portscans
+192.168.1.10
+  22/tcp     ssh      SSH-2.0-OpenSSH_9.6
+  80/tcp     http     nginx/1.28.0
+192.168.1.31
+  23/tcp     telnet   BusyBox v1.36 login:
+
+3 open ports on 2 hosts
+
+Since 2026-12-25 01:00:
+  new      192.168.1.31 23/tcp BusyBox v1.36 login:
+  gone     192.168.1.40 9100/tcp (did not answer this time)
+  changed  192.168.1.10 80/tcp nginx/1.26.2 -> nginx/1.28.0
 ```
 
+"Gone" means the port did not answer. A lost packet looks the same as a closed port, so check before you celebrate.
 
-Set the scan to repeat itself on a regular basis -- at 1:00 a.m. every day -- with a cronjob (`sudo crontab -e`), changing the IP addresses and ports as you'd like:
+## Scan every night
 
-```
-0 1 * * * /opt/Port-Crawler-Py/port-crawler.py --config /opt/Port-Crawler-Py/masscan.conf --index_prefix portscans
-```
-
-
-## Configuring Kibana:
-
-### Access Kibana:
-
-You can go to http://hostname:5601 of your server and access Kibana. 
-
-
-### Set up an index pattern:
-
-In Kibana go to Management > Index Patterns > Create index pattern.
-
-If you used an index prefix of 'portscans' in `port-crawler.py` (or didn't set an index pattern explicitly), set the index pattern to be 'portscans\*'. 
-
-*Note: Data must be in Elasticsearch prior to setting up the index pattern to verify it matches the data in Elasticsearch. So run `port-crawler.py` prior to setting up the index pattern.*
-
-
-### Set up default visualizations and dashboard:
-
-In this repository is a copy of a default Kibana dashboard called `kibana-export.json` and visualizations that can be used to visualize the results of `port-crawler.py`'s `masscan` results.
-
-In order to import it go to Management > Saved Objects > Import. Download `kibana-export.json` to the machine that you are accessing the Kibana interface from and select `kibana-export.json` to import the dashboard and visualizations.
-
-
-
-## Install Elasticsearch, Masscan, Kibana, Port-Crawler-Py and dependencies manually on Ubuntu:
-
-### Install Java:
+Put what to scan in [`masscan.conf`](masscan.conf), then add a line with `sudo crontab -e`:
 
 ```
-sudo apt-get update
-sudo apt-get install openjdk-8-jdk -y
+0 1 * * * /path/to/port-crawler-py/port-crawler.py --config /path/to/masscan.conf --html /path/to/report.html
 ```
 
+Each scan is compared with the last one of the same targets and ports. `port-crawler.py --history` lists them all.
 
-### Elastic repository install:
+## Options
 
-```
-wget -qO - https://artifacts.elastic.co/GPG-KEY-elasticsearch | sudo apt-key add -
-echo "deb https://artifacts.elastic.co/packages/6.x/apt stable main" > /etc/apt/sources.list.d/elastic-6.x.list
-```
+| Option | What it does |
+| --- | --- |
+| `--ip` | Addresses, ranges or networks to scan |
+| `--ports` | Ports to scan, such as `22 80 8000-9000` |
+| `--config` | Use a masscan config file instead of `--ip` and `--ports` |
+| `--rate` | Packets per second. The default is 1000 |
+| `--html`, `--csv` | Write a report or a spreadsheet |
+| `--test` | Print the results and store nothing |
+| `--history` | List past scans |
+| `--data` | Where to keep the history. The default is `.port-crawler` in your home folder, or `/var/lib/port-crawler` for root |
+| `--from-json` | Read a masscan JSON file instead of scanning |
+| `--elastic` | Also upload to Elasticsearch or OpenSearch |
+| `-- ...` | Anything after two dashes goes straight to masscan, such as `-- -e eth0` |
 
-
-### Elasticsearch install:
-
-```
-sudo apt-get update
-sudo apt-get install elasticsearch -y
-sudo sed -i 's/#cluster.name: my-application/cluster.name: port-crawler/g' /etc/elasticsearch/elasticsearch.yml
-sudo sed -i 's/#network.host: 192.168.0.1/network.host: 127.0.0.1/g' /etc/elasticsearch/elasticsearch.yml
-sudo systemctl enable elasticsearch.service
-sudo systemctl start elasticsearch.service
-```
-
-
-### Kibana install:
+## Elasticsearch and OpenSearch
 
 ```
-IP_OR_HOSTNAME='0.0.0.0' ## << Change this to equal the IP/hostname Kibana will be served on
-sudo apt-get install kibana -y
-sudo sed -i 's/#server.port: 5601/server.port: 5601/g' /etc/kibana/kibana.yml
-sudo sed -i 's/#server.host: "localhost"/server.host: '"$IP_OR_HOSTNAME"'/g' /etc/kibana/kibana.yml
-sudo systemctl enable kibana.service
-sudo systemctl restart kibana.service
+sudo ./port-crawler.py --config masscan.conf --index_prefix portscans --elastic https://user:password@search.example.com:9200
 ```
 
+To keep the password out of the process list, set `PORT_CRAWLER_ELASTIC` to the address, or `PORT_CRAWLER_API_KEY` to an API key. Use `--elastic-ca` if your server has a private certificate authority.
 
-### Masscan install:
+If you name no server but one is running on this machine at port 9200, results go there, as they always have. `--elastic none` turns that off.
 
-```
-sudo apt-get install git gcc make clang libpcap-dev -y
-sudo chown -R "$USER:$USER" /opt
-cd /opt
-git clone https://github.com/robertdavidgraham/masscan
-cd masscan
-make
-sudo cp bin/masscan /usr/bin/
-```
+Each result is one document in the same shape as before. Index names now look like `portscans2026-12-26_01-00`: the old names had a colon in them, which Elasticsearch 7 and later refuse. `kibana-export.json` is the original dashboard ([screenshot](images/port-crawler.png)), saved from Kibana 6. It has not been checked against newer versions.
 
+## If something goes wrong
 
-### Install Python3:
+- **"Try again with sudo"**: masscan needs raw network access.
+- **Nothing found on a network you know is busy**: masscan may have picked the wrong network card. Add `-- -e eth0`, with your card's name.
+- **Missing ports**: lower `--rate`. Home routers and Wi-Fi drop packets when pushed.
+
+## Tests
 
 ```
-sudo apt-get install python3 python3-pip -y
+python3 -m unittest discover tests
 ```
 
+They use a stand-in for masscan, so they need no root and send nothing to the network.
 
-### Install Port-Crawler-Py:
+## Credits
 
-```
-sudo chown -R "$USER":"$USER" /opt/
-cd /opt/
-git clone https://github.com/heywoodlh/Port-Crawler-Py
-cd Port-Crawler-Py/
-sudo pip3 install -r /opt/Port-Crawler-Py/requirements.txt
-```
+[Spencer Heywood](https://github.com/heywoodlh) wrote Port Crawler. This is a fork of [heywoodlh/port-crawler-py](https://github.com/heywoodlh/port-crawler-py), which has no licence, so ask him before you reuse the code outside GitHub.
